@@ -70,7 +70,12 @@ def _retry_after_seconds(header: str | None) -> int:
 
 
 async def async_fetch_html(
-    hass: HomeAssistant, url: str, *, cookie: str | None = None, user_agent: str | None = None
+    hass: HomeAssistant,
+    url: str,
+    *,
+    cookie: str | None = None,
+    user_agent: str | None = None,
+    extra_headers: dict[str, str] | None = None,
 ) -> str:
     """GET a page.
 
@@ -82,6 +87,8 @@ async def async_fetch_html(
     headers = {"User-Agent": user_agent or USER_AGENT, "Accept-Language": "en"}
     if cookie:
         headers["Cookie"] = cookie
+    if extra_headers:
+        headers.update(extra_headers)
     session = async_get_clientsession(hass)
     async with session.get(url, headers=headers, timeout=_TIMEOUT, allow_redirects=False) as resp:
         if resp.status in _REDIRECTS:
@@ -106,11 +113,19 @@ async def async_fetch_beer_page(
     hass: HomeAssistant, username: str, cookie: str, user_agent: str | None, offset: int = 0
 ) -> list[Beer]:
     """Fetch one page (25 beers) of the logged-in beer history, newest first."""
+    first_page_url = f"{BASE_URL}/user/{quote(username, safe='')}/beers?sort=date"
     if offset:
         url = f"{BASE_URL}/profile/more_beer/{quote(username, safe='')}/{offset}?sort=date"
+        extra_headers: dict[str, str] | None = {
+            "X-Requested-With": "XMLHttpRequest",
+            "Referer": first_page_url,
+        }
     else:
-        url = f"{BASE_URL}/user/{quote(username, safe='')}/beers?sort=date"
-    html = await async_fetch_html(hass, url, cookie=cookie, user_agent=user_agent or BROWSER_USER_AGENT)
+        url = first_page_url
+        extra_headers = None
+    html = await async_fetch_html(
+        hass, url, cookie=cookie, user_agent=user_agent or BROWSER_USER_AGENT, extra_headers=extra_headers
+    )
     beers = parse_beers(html)
     if not offset and not beers and "beer-item" not in html:
         # Not redirected to login, yet no beer list: most likely a bot-protection page.
