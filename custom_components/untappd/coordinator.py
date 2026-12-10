@@ -84,11 +84,11 @@ async def async_fetch_html(
     cookie was sent but Untappd sends us to the login page, and ClientError/TimeoutError
     for network problems.
     """
-    headers = {"User-Agent": user_agent or USER_AGENT, "Accept-Language": "en"}
+    headers = dict(extra_headers) if extra_headers else {}
+    headers["User-Agent"] = user_agent or USER_AGENT
+    headers["Accept-Language"] = "en"
     if cookie:
         headers["Cookie"] = cookie
-    if extra_headers:
-        headers.update(extra_headers)
     session = async_get_clientsession(hass)
     async with session.get(url, headers=headers, timeout=_TIMEOUT, allow_redirects=False) as resp:
         if resp.status in _REDIRECTS:
@@ -114,21 +114,15 @@ async def async_fetch_beer_page(
 ) -> list[Beer]:
     """Fetch one page (25 beers) of the logged-in beer history, newest first."""
     first_page_url = f"{BASE_URL}/user/{quote(username, safe='')}/beers?sort=date"
-    if offset:
-        url = f"{BASE_URL}/profile/more_beer/{quote(username, safe='')}/{offset}?sort=date"
-        extra_headers: dict[str, str] | None = {
-            "X-Requested-With": "XMLHttpRequest",
-            "Referer": first_page_url,
-        }
-    else:
-        url = first_page_url
-        extra_headers = None
+    url = f"{BASE_URL}/profile/more_beer/{quote(username, safe='')}/{offset}?sort=date" if offset else first_page_url
+    extra_headers = {"X-Requested-With": "XMLHttpRequest", "Referer": first_page_url} if offset else None
     html = await async_fetch_html(
         hass, url, cookie=cookie, user_agent=user_agent or BROWSER_USER_AGENT, extra_headers=extra_headers
     )
     beers = parse_beers(html)
-    if not offset and not beers and "beer-item" not in html:
-        # Not redirected to login, yet no beer list: most likely a bot-protection page.
+    unreadable_later_page = html.lstrip().startswith("{") or "<title" in html.lower()
+    if not beers and "beer-item" not in html and (not offset or unreadable_later_page):
+        # Not redirected to login, yet no beer list: most likely a bot-protection or error page.
         raise ValueError("beer_history_unreadable")
     return beers
 
